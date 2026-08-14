@@ -39,6 +39,7 @@ import (
 	"log"
 
 	"github.com/dimetron/pi-go/piagent"
+	"github.com/dimetron/pi-go/pimodels"
 )
 
 func main() {

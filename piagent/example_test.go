@@ -3,12 +3,14 @@ package piagent_test
 import (
 	"context"
 	"fmt"
+	"iter"
 	"log"
 	"sync/atomic"
 
 	adkagent "google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	adktool "google.golang.org/adk/v2/tool"
+	"google.golang.org/genai"
 
 	"github.com/dimetron/pi-go/piagent"
 )
@@ -16,7 +18,23 @@ import (
 // newModel stands in for pimodels.FromConfig. piagent takes any ADK model.LLM
 // and never builds one itself, so the examples below say nothing about where
 // yours comes from.
-func newModel(context.Context, string) (model.LLM, error) { return nil, nil }
+//
+// It returns a working stub rather than nil: an example is read as a template,
+// and a reader who copies one should get something that runs. In your code this
+// is pimodels.FromConfig(ctx, "") or pimodels.New(ctx, "<model>").
+func newModel(context.Context, string) (model.LLM, error) { return exampleModel{}, nil }
+
+// exampleModel is the smallest thing satisfying model.LLM: enough to build an
+// agent, not enough to answer. Real embedders pass a real model.
+type exampleModel struct{}
+
+func (exampleModel) Name() string { return "example-model" }
+
+func (exampleModel) GenerateContent(context.Context, *model.LLMRequest, bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		yield(&model.LLMResponse{Content: genai.NewContentFromText("...", genai.RoleModel)}, nil)
+	}
+}
 
 // Example is the whole embed: bring a model, build an agent, ask a question.
 // Tools, skills, project rules, subagents and sessions all come from pi-go's
