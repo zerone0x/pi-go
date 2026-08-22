@@ -515,6 +515,27 @@ func TestCopyOverwrite_ReturnsErrorOnMissingSrc(t *testing.T) {
 	}
 }
 
+// TestCopyOverwrite_ReturnsErrorOnRemoveAllFailure covers the RemoveAll error
+// branch: when dst's parent is a file, the destination cannot be created and
+// the error must propagate.
+func TestCopyOverwrite_ReturnsErrorOnRemoveAllFailure(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "a.md"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parentFile := filepath.Join(t.TempDir(), "afile")
+	if err := os.WriteFile(parentFile, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(parentFile, "sub")
+	if err := copyOverwrite(src, dst); err == nil {
+		t.Fatal("copyOverwrite should error when the destination cannot be removed")
+	}
+}
+
 // TestFinishPlanWorktree_MergeFailureStillCopiesSpec covers the defensive path
 // in finishPlanWorktree where MergeBack fails (here: an untracked collision in
 // the invoking checkout makes the merge abort). Even then the finished spec
