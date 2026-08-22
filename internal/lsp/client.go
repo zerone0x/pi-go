@@ -30,7 +30,11 @@ type Client struct {
 	pendMu  sync.Mutex // protects pending map
 	pending map[int]chan *Response
 	closed  atomic.Bool
-	done    chan struct{} // closed when reader exits
+	done    chan struct{} // closed when reader exits; only ever via closeDone
+	// doneOnce guards done: Close (after the process exits) and readLoop's
+	// exit (on stdout EOF) race to close it, and a check-then-close on the
+	// channel is not atomic — both sides can see it open and both close.
+	doneOnce sync.Once
 
 	// NotificationHandler is called for server-initiated notifications.
 	// It is called from the reader goroutine; it must not block.
@@ -167,7 +171,7 @@ func (c *Client) Close() error {
 	}
 	// Handle case where cmd was never started (e.g., test mocks)
 	if c.cmd == nil {
-		close(c.done)
+		c.closeDone()
 		return nil
 	}
 
@@ -185,22 +189,20 @@ func (c *Client) Close() error {
 
 	select {
 	case err := <-waitDone:
-		select {
-		case <-c.done:
-		default:
-			close(c.done)
-		}
+		c.closeDone()
 		return err
 	case <-time.After(5 * time.Second):
 		_ = c.cmd.Process.Kill()
 		<-waitDone
-		select {
-		case <-c.done:
-		default:
-			close(c.done)
-		}
+		c.closeDone()
 		return nil
 	}
+}
+
+// closeDone marks the client finished. It is safe to call from any goroutine
+// any number of times; the channel is closed exactly once.
+func (c *Client) closeDone() {
+	c.doneOnce.Do(func() { close(c.done) })
 }
 
 // writeMessage encodes a message with Content-Length framing and writes to stdin.
@@ -222,12 +224,7 @@ func (c *Client) writeMessage(msg any) error {
 func (c *Client) readLoop() {
 	defer func() {
 		c.failPending()
-
-		select {
-		case <-c.done:
-		default:
-			close(c.done)
-		}
+		c.closeDone()
 	}()
 
 	reader := bufio.NewReader(c.stdout)
